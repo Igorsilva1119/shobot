@@ -1,0 +1,64 @@
+name: shobot
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      teste:
+        description: "Enviar mensagem de teste no WhatsApp com o que foi lido"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shobot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependências
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Testes
+        run: python -m unittest discover -s tests -v
+
+      - name: Rodar o shobot
+        run: python bot.py --screenshot debug.png ${{ inputs.teste && '--test' || '' }}
+        env:
+          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+
+      - name: Guardar captura da página (diagnóstico)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug
+          path: debug.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Salvar estado
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "shobot"
+            git config user.email "shobot@users.noreply.github.com"
+            git add state.json
+            git commit -m "estado: atualiza cupons vistos"
+            git push
+          fi
